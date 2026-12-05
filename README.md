@@ -67,7 +67,7 @@ USB 功能是否可用取决于内核、Gadget HAL 和厂商 ROM，尤其是 **U
 Magisk / KernelSU / SukiSU / ReSukiSU / APatch 管理器打开模块页时会读取并比较
 `versionCode`，发现新版本后可直接在管理器里下载安装，无需手动找 zip。
 
-> 更新清单只包含版本号、zip 地址和 changelog 地址；管理器自身的检查频率和网络访问决定提示时机。
+> 更新清单只包含版本号、zip 地址和 changelog 地址；管理器自身的检查频率和网络访问决定提示时机。SukiSU Nova 的模块页默认只加载列表，**下拉刷新**（或重新进入模块页）才会触发 `updateJson` 检查。
 
 ---
 
