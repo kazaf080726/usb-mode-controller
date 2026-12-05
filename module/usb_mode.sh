@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # ============================================================
-#  USB 模式控制器 (usb_mode)  v1.0.2
+#  USB 模式控制器 (usb_mode)  v1.0.3
 #  兼容 Magisk / KernelSU / APatch
 #
 #  子命令：
@@ -33,7 +33,11 @@ WATCH_PID="$APP_DIR/watchdog.pid"
 GUARD_PID="$APP_DIR/pendingguard.pid"
 
 MODULE_ID=usb_mode
-VERSION=1.0.2
+SDK=$(getprop ro.build.version.sdk 2>/dev/null)
+case "$SDK" in
+  ''|*[!0-9]*) SDK=0 ;;
+esac
+VERSION=1.0.3
 MAX_LOG=131072
 
 PATH=/data/adb/ksu/bin:/data/adb/ap/bin:/data/adb/magisk:/system/bin:/system/xbin:$PATH
@@ -190,8 +194,44 @@ valid_value() {
 # USB 状态与方法
 # ------------------------------------------------------------
 sys_funcs() {
-  # 只读取 init 实际应用的 sys.usb.state，避免用 sys.usb.config 自证成功
-  getprop sys.usb.state 2>/dev/null
+  # 优先读取 init 实际应用的 sys.usb.state；
+  # 部分 ROM 不暴露该属性，则直接读 configfs（实际 gadget 配置），避免用
+  # sys.usb.config 自证成功。
+  _sf_state=$(getprop sys.usb.state 2>/dev/null)
+  if [ -n "$_sf_state" ]; then
+    printf '%s' "$_sf_state"
+    return 0
+  fi
+  configfs_funcs
+}
+
+# 从 configfs 读取实际 functions；兼容不同函数目录名（如 midi.gs5）
+configfs_funcs() {
+  _cff_out=""
+  for _cff_cfg in /config/usb_gadget/*/configs/*; do
+    [ -d "$_cff_cfg" ] || continue
+    for _cff_link in "$_cff_cfg"/f*; do
+      [ -L "$_cff_link" ] || continue
+      _cff_t=$(readlink "$_cff_link" 2>/dev/null)
+      _cff_t=${_cff_t##*/}
+      case "$_cff_t" in
+        ffs.adb*) _cff_t=adb ;;
+        ffs.mtp*) _cff_t=mtp ;;
+        ffs.ptp*) _cff_t=ptp ;;
+        ffs.midi*|midi.*) _cff_t=midi ;;
+        ffs.rndis*|rndis.*) _cff_t=rndis ;;
+        ffs.ncm*|ncm.*) _cff_t=ncm ;;
+        ffs.uvc*|uvc.*) _cff_t=uvc ;;
+        *) : ;;
+      esac
+      case ",$_cff_out," in
+        *",$_cff_t,"*) : ;;
+        *) _cff_out="${_cff_out}${_cff_out:+,}$_cff_t" ;;
+      esac
+    done
+    [ -n "$_cff_out" ] && break
+  done
+  printf '%s' "$_cff_out"
 }
 
 svc_funcs() {
@@ -274,8 +314,12 @@ state_satisfies() {
 # 任一实际来源（init state / UsbManager）满足目标即算成功
 state_ok_any() {
   _sa_target=$1
-  state_satisfies "$_sa_target" "$(sys_funcs)" && return 0
-  state_satisfies "$_sa_target" "$(svc_funcs)" && return 0
+  _sa_cur=$(sys_funcs)
+  [ -n "$_sa_cur" ] && state_satisfies "$_sa_target" "$_sa_cur" && return 0
+  _sa_cur=$(svc_funcs)
+  [ -n "$_sa_cur" ] && state_satisfies "$_sa_target" "$_sa_cur" && return 0
+  _sa_cur=$(configfs_funcs)
+  [ -n "$_sa_cur" ] && state_satisfies "$_sa_target" "$_sa_cur" && return 0
   return 1
 }
 
@@ -288,6 +332,9 @@ mode_effective() {
         *,rndis,*|*,ncm,*) return 0 ;;
       esac
       case ",$(svc_funcs)," in
+        *,rndis,*|*,ncm,*) return 0 ;;
+      esac
+      case ",$(configfs_funcs)," in
         *,rndis,*|*,ncm,*) return 0 ;;
       esac
       return 1 ;;
@@ -309,10 +356,17 @@ effective_funcs() {
     printf '%s' "$_ef_svc"
     return 0
   fi
+  _ef_cfg=$(configfs_funcs)
+  if state_satisfies "$_ef_target" "$_ef_cfg" && [ -n "$_ef_cfg" ]; then
+    printf '%s' "$_ef_cfg"
+    return 0
+  fi
   if [ -n "$_ef_sys" ]; then
     printf '%s' "$_ef_sys"
-  else
+  elif [ -n "$_ef_svc" ]; then
     printf '%s' "$_ef_svc"
+  else
+    printf '%s' "$_ef_cfg"
   fi
 }
 
@@ -384,8 +438,12 @@ build_funcs() {
   fi
   # Android 16 (SDK 36) 的 UsbService.areSettableFunctions 只接受单个数据功能，
   # 不接受 adb 或 adb 组合；ADB 由系统根据 USB 调试开关单独处理。
-  # 因此 svc 命令只使用去掉 adb 的数据功能，完整值保留给 sys.usb.config 回退。
-  FUNCS_SVC=$(strip_adb_funcs "$FUNCS_SVC")
+  # Android 15 及更早版本仍使用完整组合，保留 ADB 开关的能力。
+  SVC_ADB_MODE="full"
+  if [ "$SDK" -ge 36 ]; then
+    FUNCS_SVC=$(strip_adb_funcs "$FUNCS_SVC")
+    SVC_ADB_MODE="stripped"
+  fi
   case "$_bf_mode" in
     adb)
       VERIFY_TARGET="adb"
@@ -670,6 +728,7 @@ apply_mode() {
   _ap_target_svc=$FUNCS_SVC
   _ap_target_prop=$FUNCS_PROP
   _ap_verify=$VERIFY_TARGET
+  _ap_base_svc=$(strip_adb_funcs "$_ap_target_svc")
   log_line "apply start mode=$_ap_mode svc='${_ap_target_svc}' prop='${_ap_target_prop}' verify='${_ap_verify}'"
 
   _ap_cur=$(effective_funcs "$_ap_verify")
@@ -713,13 +772,40 @@ apply_mode() {
     _ap_used="svc"
     _ap_eff=$(effective_funcs "$_ap_verify")
   fi
+  # 某些 Android 16 衍生 ROM 会拒绝 adb 组合（即使 SDK 判断失败）。
+  # 完整组合失败时再尝试纯数据功能，提高跨机型兼容性。
+  if [ -z "$_ap_used" ] && [ -n "$_ap_base_svc" ] && [ "$_ap_base_svc" != "$_ap_target_svc" ]; then
+    if svc_try "$_ap_base_svc" "$_ap_base_svc"; then
+      _ap_used="svc-base"
+      _ap_target_svc=$_ap_base_svc
+      _ap_verify=$_ap_base_svc
+      _ap_eff=$(effective_funcs "$_ap_verify")
+    fi
+  fi
   if [ -z "$_ap_used" ] && cmd_try "$_ap_target_svc" "$_ap_verify"; then
     _ap_used="cmd"
     _ap_eff=$(effective_funcs "$_ap_verify")
   fi
+  if [ -z "$_ap_used" ] && [ -n "$_ap_base_svc" ] && [ "$_ap_base_svc" != "$_ap_target_svc" ]; then
+    if cmd_try "$_ap_base_svc" "$_ap_base_svc"; then
+      _ap_used="cmd-base"
+      _ap_target_svc=$_ap_base_svc
+      _ap_verify=$_ap_base_svc
+      _ap_eff=$(effective_funcs "$_ap_verify")
+    fi
+  fi
   if [ -z "$_ap_used" ] && prop_try "$_ap_target_prop" "$_ap_verify"; then
     _ap_used="setprop"
     _ap_eff=$(effective_funcs "$_ap_verify")
+  fi
+  if [ -z "$_ap_used" ] && [ -n "$_ap_base_svc" ] && [ "$_ap_base_svc" != "$_ap_target_prop" ]; then
+    if prop_try "$_ap_base_svc" "$_ap_base_svc"; then
+      _ap_used="setprop-base"
+      _ap_target_svc=$_ap_base_svc
+      _ap_target_prop=$_ap_base_svc
+      _ap_verify=$_ap_base_svc
+      _ap_eff=$(effective_funcs "$_ap_verify")
+    fi
   fi
 
   # USB 网络共享：部分新设备只支持 ncm
@@ -950,7 +1036,7 @@ open_webui() {
 
   [ "$_ow_level" = "2" ] || return 1
   command -v monkey >/dev/null 2>&1 || return 1
-  for _ow_pkg in me.weishu.kernelsu com.suki.sukisu com.rifsxd.ksunext me.bmax.apatch com.topjohnwu.magisk; do
+  for _ow_pkg in me.weishu.kernelsu com.suki.sukisu com.resukisu.resukisu com.sukisu.nova com.sukisu.ultra com.rifsxd.ksunext me.bmax.apatch com.topjohnwu.magisk roro.stellar.manager; do
     case "$_ow_pkgs" in
       *"$_ow_pkg"*)
         if monkey -p "$_ow_pkg" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; then
@@ -1119,13 +1205,17 @@ cmd_status() {
   echo "module=usb_mode"
   echo "version=$VERSION"
   echo "android=$(getprop ro.build.version.release 2>/dev/null)"
-  echo "sdk=$(getprop ro.build.version.sdk 2>/dev/null)"
+  echo "sdk=$SDK"
   echo "model=$(getprop ro.product.model 2>/dev/null)"
   echo "device=$(getprop ro.product.device 2>/dev/null)"
+  echo "brand=$(getprop ro.product.brand 2>/dev/null)"
   echo "root=$(detect_root)"
   echo "uid=$(id -u 2>/dev/null)"
   echo "state=$_ss_state"
   echo "svc_state=$(svc_funcs)"
+  echo "configfs_state=$(configfs_funcs)"
+  echo "adb_enabled=$(settings get global adb_enabled 2>/dev/null)"
+  if [ "$SDK" -ge 36 ]; then echo "svc_adb=stripped"; else echo "svc_adb=full"; fi
   echo "prop_sys=$(getprop sys.usb.config 2>/dev/null)"
   echo "prop_state=$(getprop sys.usb.state 2>/dev/null)"
   echo "prop_persist=$(getprop persist.sys.usb.config 2>/dev/null)"
@@ -1157,9 +1247,12 @@ cmd_diag() {
   echo "版本: $VERSION"
   echo "时间: $(date '+%Y-%m-%d %H:%M:%S')"
   echo "设备: $(getprop ro.product.manufacturer 2>/dev/null) $(getprop ro.product.model 2>/dev/null)"
-  echo "系统: Android $(getprop ro.build.version.release 2>/dev/null) (SDK $(getprop ro.build.version.sdk 2>/dev/null))"
+  echo "品牌: $(getprop ro.product.brand 2>/dev/null)"
+  echo "系统: Android $(getprop ro.build.version.release 2>/dev/null) (SDK $SDK)"
   echo "Root: $(detect_root)  uid=$(id -u 2>/dev/null)"
   echo "模块目录: ${0%/*}"
+  echo "svc ADB 策略: $([ "$SDK" -ge 36 ] && echo 'stripped (Android 16+ 由系统控制)' || echo 'full (旧版保留 adb 组合)')"
+  echo "系统 USB 调试 adb_enabled: $(settings get global adb_enabled 2>/dev/null)"
   echo ""
   echo "[关键命令]"
   for _dg_c in svc cmd setprop getprop resetprop am pm monkey dumpsys; do
@@ -1173,6 +1266,8 @@ cmd_diag() {
   echo "  sys.usb.config      = $(getprop sys.usb.config 2>/dev/null)"
   echo "  sys.usb.state       = $(getprop sys.usb.state 2>/dev/null)"
   echo "  persist.sys.usb.config = $(getprop persist.sys.usb.config 2>/dev/null)"
+  echo "  configfs functions  = $(configfs_funcs)"
+  echo "  adb_enabled         = $(settings get global adb_enabled 2>/dev/null)"
   echo "  svc getFunctions    = $(svc usb getFunctions 2>&1)"
   echo "  cmd getFunctions    = $(cmd usb getFunctions 2>&1)"
   echo "  configfs            = $([ -d /config/usb_gadget/g1 ] && echo 存在 || echo 不存在)"
@@ -1181,7 +1276,7 @@ cmd_diag() {
   echo ""
   echo "[WebUI 宿主]"
   _dg_pkgs=$(pm list packages 2>/dev/null)
-  for _dg_pkg in io.github.a13e300.ksuwebui com.dergoogler.mmrl com.dergoogler.mmrl.wx me.weishu.kernelsu com.suki.sukisu com.rifsxd.ksunext me.bmax.apatch com.topjohnwu.magisk; do
+  for _dg_pkg in io.github.a13e300.ksuwebui com.dergoogler.mmrl com.dergoogler.mmrl.wx me.weishu.kernelsu com.suki.sukisu com.resukisu.resukisu com.sukisu.nova com.rifsxd.ksunext me.bmax.apatch com.topjohnwu.magisk roro.stellar.manager; do
     case "$_dg_pkgs" in
       *"$_dg_pkg"*) _dg_st="已安装" ;;
       *) _dg_st="未安装" ;;

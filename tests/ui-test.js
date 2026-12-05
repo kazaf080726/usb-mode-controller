@@ -49,6 +49,7 @@ function makeMock(initial) {
     autoOpen: initial.autoOpen || '2',
     bootDelay: initial.bootDelay || '8',
     stateFuncs: initial.stateFuncs || 'none',
+    adbEnabled: initial.adbEnabled !== undefined ? initial.adbEnabled : '1',
     calls: []
   };
 
@@ -63,16 +64,20 @@ function makeMock(initial) {
   function statusText() {
     const pairs = [
       ['module', 'usb_mode'],
-      ['version', '1.0.2'],
-      ['android', '15'],
-      ['sdk', '35'],
+      ['version', '1.0.3'],
+      ['android', '16'],
+      ['sdk', '36'],
       ['model', 'Test Phone'],
       ['device', 'test'],
+      ['brand', 'TestBrand'],
       ['root', 'kernelsu'],
       ['uid', '0'],
       ['state', state.stateFuncs],
       ['prop_sys', state.stateFuncs === 'none' ? 'charging' : state.stateFuncs],
       ['prop_state', state.stateFuncs === 'none' ? 'charging' : state.stateFuncs],
+      ['configfs_state', state.stateFuncs],
+      ['adb_enabled', state.adbEnabled],
+      ['svc_adb', 'stripped'],
       ['prop_persist', 'adb'],
       ['boot_completed', '1'],
       ['mode', state.mode],
@@ -362,6 +367,23 @@ async function testLogAndDiag() {
   dom.window.close();
 }
 
+async function testSystemAdb() {
+  const { dom, document, errors } = await bootUi({
+    pending: false,
+    mode: 'mtp',
+    lastMode: 'mtp',
+    stateFuncs: 'mtp,adb',
+    adb: '0',
+    adbEnabled: '1'
+  });
+  const $ = (id) => document.getElementById(id);
+  ok('system-adb: 标注系统 ADB', $('currentMode').textContent.indexOf('系统 ADB') !== -1);
+  ok('system-adb: 原始状态显示系统ADB=开', $('currentRaw').textContent.indexOf('系统ADB=开') !== -1);
+  ok('system-adb: ADB 帮助说明系统控制', $('adbHelp').textContent.indexOf('系统 USB 调试') !== -1);
+  ok('system-adb: 无 JS 错误', errors.length === 0);
+  dom.window.close();
+}
+
 async function testNoBridge() {
   const errors = [];
   const virtualConsole = new VirtualConsole();
@@ -401,6 +423,7 @@ async function testStringBridge() {
   await testLogAndDiag();
   await testNoBridge();
   await testStringBridge();
+  await testSystemAdb();
 
   RESULTS.forEach((line) => console.log(line));
   console.log('\n====================');

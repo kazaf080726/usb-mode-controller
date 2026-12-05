@@ -113,6 +113,7 @@
   var pollingTimer = 0;
   var hasBase64 = true;
   var sdkInt = 0;
+  var adbEnabled = false;
 
   /* ------------------------------ 桥接 ------------------------------ */
   function detectBridge() {
@@ -438,7 +439,9 @@
       else if (selectedMode === 'custom') help = '自定义模式请自行填写 adb';
       else if (selectedMode === 'adb') help = '该模式本身就是仅启用 ADB';
       if (sdkInt >= 36 && selectedMode !== 'tether') {
-        help += '（Android 16+ ADB 由系统 USB 调试控制）';
+        help += adbEnabled
+          ? '（Android 16+：系统 USB 调试当前已开启，实际状态会带 ADB；关闭此开关不能移除系统 ADB）'
+          : '（Android 16+：系统 USB 调试当前已关闭，ADB 由系统控制）';
       }
       el.adbHelp.textContent = help;
     }
@@ -464,18 +467,27 @@
 
   function applyStatusToUI() {
     sdkInt = parseInt(status.sdk, 10) || 0;
+    adbEnabled = status.adb_enabled === '1';
     var pending = status.pending === '1';
     var state = status.state || '';
     var pendingMode = status.pending_mode || status.ask_default || 'charging';
+    var requestedAdb = status.adb === '1' ||
+      (status.mode === 'custom' && String(status.custom_functions || '').split(',').indexOf('adb') !== -1);
+    var stateHasAdb = String(state).split(',').indexOf('adb') !== -1;
 
     if (el.currentMode) {
-      el.currentMode.textContent = pending
+      var currentLabel = pending
         ? '待选择 · ' + labelForFunctions(pendingMode)
         : (state ? labelForFunctions(state) : '未知');
+      if (!pending && stateHasAdb && adbEnabled && !requestedAdb) {
+        currentLabel += '（系统 ADB）';
+      }
+      el.currentMode.textContent = currentLabel;
     }
     if (el.currentRaw) {
       el.currentRaw.textContent = 'functions=' + (state || '—') +
-        ' · sys.config=' + (status.prop_sys || '—');
+        ' · sys.config=' + (status.prop_sys || '—') +
+        ' · 系统ADB=' + (adbEnabled ? '开' : '关');
     }
     if (el.statusBadge && el.statusBadgeText) {
       el.statusBadge.classList.remove('warn', 'idle');

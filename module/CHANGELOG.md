@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.0.3 (2026-12-05)
+
+- **多设备兼容**：按 Android SDK 自动选择 USB functions 策略。Android 11–15 的 `svc` 保留完整 `adb` 组合，Android 16+ 才去掉 adb；完整组合被 ROM 拒绝时自动回退纯数据功能。
+- **状态读取兼容**：`sys.usb.state` 缺失时从 configfs 和 `svc/cmd usb getFunctions` 读取实际 functions，避免部分 ROM 校验失败。
+- **ADB 显示说明**：区分「模块 ADB 开关」和「系统 USB 调试」。系统调试开启时 WebUI 会标注「系统 ADB」，状态行显示 `系统ADB=开`，不再让人误以为是模块强制加上的。
+- **管理器自动更新**：`module.prop` 增加 `updateJson`，指向仓库 `update.json`。Magisk / KernelSU / SukiSU / ReSukiSU / APatch 管理器内可直接检查并更新。
+- 补充更多根管理器 / WebUI 宿主识别（ReSukiSU、SukiSU、Stellar 等）。
+- `build.ps1` 自动生成 `update.json`，避免版本号与更新清单不一致。
+
 ## v1.0.2 (2026-12-05)
 
 - 修复 WebUI「保存并应用」一直卡住：旧版保存后同步调用 `daemons-restart` 启动后台看门狗，KsuWebUI 的 root shell 不返回，遮罩永久不消失。现在 WebUI 保存改为单条 `saveall` 命令，不再同步启动守护进程；看门狗只在开机流程启动。

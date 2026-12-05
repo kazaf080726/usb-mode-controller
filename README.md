@@ -37,17 +37,20 @@
 | MMRL | ✅ | ✅ 需要在 MMRL 中允许 `ksu.exec` |
 | Magisk | ✅ | ⚠️ 需要安装 KsuWebUI 或 MMRL，Magisk 自身没有 WebUI |
 | Android | 建议 Android 11+ | 建议 Android 11+ |
-| Android 16 | ✅ | ✅ 已适配 `areSettableFunctions`（ADB 由系统控制） |
+| Android 11–15 | ✅ `svc` 保留 adb 组合 | ✅ ADB 开关可用 |
+| Android 16+ | ✅ `svc` 只传数据功能，ADB 由系统控制 | ✅ 已适配 `areSettableFunctions` |
+| 无 `sys.usb.state` 的 ROM | ✅ 回退读取 configfs / `svc getFunctions` | ✅ |
+| 厂商私有 functions（三星 `sec_*` 等） | ⚠️ 取决于 ROM，可用「自定义」填写 | ⚠️ |
 
 USB 功能是否可用取决于内核、Gadget HAL 和厂商 ROM，尤其是 **USB 网络共享**。应用后模块会校验实际状态，失败会提示。
 
-> 当前版本已通过 PC 端 shell 模拟测试、WebUI 自动化测试和静态检查；不同厂商 ROM 的真机行为仍需实际验证。
+> 兼容性策略：Android 16+ 自动去掉 `svc` 的 adb 组合；旧版 Android 保留完整组合；完整组合被 ROM 拒绝时会自动回退纯数据功能；`sys.usb.state` 缺失时从 configfs / `svc getFunctions` 读取实际状态。不同厂商 ROM 的真机行为仍需实际验证。
 
 ---
 
 ## 安装
 
-1. 从 [Releases](https://github.com/kazaf080726/usb-mode-controller/releases/latest) 下载 `USB-Mode-v1.0.2.zip`。
+1. 从 [Releases](https://github.com/kazaf080726/usb-mode-controller/releases/latest) 下载 `USB-Mode-v1.0.3.zip`。
 2. 在 KernelSU / APatch / Magisk / MMRL 中进入「模块」→「安装」，选择 zip。
 3. 重启设备。
 4. 打开管理器中的模块页面，点击「打开 WebUI」。
@@ -56,6 +59,15 @@ USB 功能是否可用取决于内核、Gadget HAL 和厂商 ROM，尤其是 **U
 
 > WebUI 打不开时：确认是从 KernelSU / APatch / MMRL 的模块页面进入，或安装
 > [KsuWebUI](https://github.com/5ec1cff/KsuWebUIStandalone/releases) 后从它的入口打开本模块。
+
+### 管理器内自动更新
+
+从 v1.0.3 起，`module.prop` 内置 `updateJson`，指向仓库根目录的
+[`update.json`](https://raw.githubusercontent.com/kazaf080726/usb-mode-controller/main/update.json)。
+Magisk / KernelSU / SukiSU / ReSukiSU / APatch 管理器打开模块页时会读取并比较
+`versionCode`，发现新版本后可直接在管理器里下载安装，无需手动找 zip。
+
+> 更新清单只包含版本号、zip 地址和 changelog 地址；管理器自身的检查频率和网络访问决定提示时机。
 
 ---
 
@@ -91,9 +103,14 @@ USB 功能是否可用取决于内核、Gadget HAL 和厂商 ROM，尤其是 **U
 
 ### 4. ADB 说明
 
-AOSP 在「USB 调试」开启时，会把仅充电（`FUNCTION_NONE`）映射为 ADB。因此「仅充电 + 关闭 ADB 开关」仍可能暴露 ADB，这是系统行为，模块无法覆盖；要彻底关闭请在开发者选项关闭「USB 调试」。
+先区分两个开关：
 
-**Android 16+ 额外变化**：`UsbService.areSettableFunctions` 只接受单个数据功能（MTP / PTP / RNDIS / MIDI / NCM / UVC），不再接受 `adb` 或 adb 组合。模块会给 `svc usb setFunctions` 传纯数据功能，ADB 由系统按「USB 调试」自动附加；传给 `sys.usb.config` 的回退值仍保留完整组合。
+- **模块的「同时开启 ADB」**：只是让模块在请求 USB functions 时带上 `adb`。
+- **系统的「USB 调试」**（`adb_enabled`）：由 Android 自己决定是否在 USB 上暴露 ADB。
+
+AOSP 在「USB 调试」开启时，会把仅充电（`FUNCTION_NONE`）映射为 ADB，也会在数据功能后附加 ADB。因此即使模块的 ADB 开关关闭，只要系统 USB 调试还开着，实际 `sys.usb.state` 仍可能是 `mtp,adb` / `midi,adb`。模块无法绕过这一系统行为；要彻底关闭 ADB，请在开发者选项关闭「USB 调试」。v1.0.3 的 WebUI 会在这种状态下标注「系统 ADB」，并在状态原始行显示 `系统ADB=开`。
+
+**Android 16+ 额外变化**：`UsbService.areSettableFunctions` 只接受单个数据功能（MTP / PTP / RNDIS / MIDI / NCM / UVC），不再接受 `adb` 或 adb 组合。模块会给 `svc usb setFunctions` 传纯数据功能，ADB 由系统按「USB 调试」自动附加；传给 `sys.usb.config` 的回退值仍保留完整组合。Android 11–15 则保留完整组合，ADB 开关仍然生效。
 
 ---
 
@@ -216,7 +233,7 @@ usb-mode-controller/
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-输出 `dist/USB-Mode-v1.0.2.zip`。
+输出 `dist/USB-Mode-v1.0.3.zip`。
 
 测试：
 

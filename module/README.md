@@ -4,7 +4,7 @@
 
 支持的模式：仅充电、文件传输（MTP）、传输照片（PTP）、MIDI、USB 网络共享（RNDIS / NCM）、仅调试（ADB）、自定义 functions。
 
-> 版本：v1.0.2 · 模块 ID：`usb_mode`
+> 版本：v1.0.3 · 模块 ID：`usb_mode`
 
 ---
 
@@ -29,14 +29,19 @@
 | MMRL（模块管理器） | ✅ | ✅ 需在 MMRL 设置中允许 `ksu.exec` |
 | Magisk | ✅ | 需要安装 KsuWebUI 或 MMRL；Magisk 自身没有 WebUI |
 | Android 版本 | 建议 Android 11+ | 建议 Android 11+ |
+| Android 11–15 | ✅ 保留 adb 组合 | ✅ ADB 开关可用 |
+| Android 16+ | ✅ 自动去掉 adb 组合，ADB 由系统控制 | ✅ |
+| 无 `sys.usb.state` | ✅ 回退 configfs / `svc getFunctions` | ✅ |
 
 USB 功能的支持程度取决于内核和厂商 ROM，尤其是 **USB 网络共享**。模块会在应用后校验实际状态，并在失败时给出提示。
+
+> 兼容策略：Android 16+ 自动从 `svc` 去掉 adb；旧版 Android 使用完整组合；ROM 拒绝 adb 组合时自动回退纯数据功能。厂商私有 functions 可用「自定义」填写。
 
 ---
 
 ## 3. 安装
 
-1. 下载 `USB-Mode-v1.0.2.zip`。
+1. 下载 `USB-Mode-v1.0.3.zip`。
 2. 在 KernelSU / APatch / Magisk / MMRL 中进入「模块」→「安装」→ 选择 zip。
 3. 重启设备。
 4. 打开管理器中的模块页面，点击「打开 WebUI」。
@@ -45,6 +50,12 @@ USB 功能的支持程度取决于内核和厂商 ROM，尤其是 **USB 网络�
 
 > WebUI 打不开时：确认是从 KernelSU / APatch / MMRL 的模块页面进入，或安装
 > [KsuWebUI](https://github.com/5ec1cff/KsuWebUIStandalone/releases) 后从它的入口打开本模块。
+
+### 管理器内自动更新
+
+从 v1.0.3 起 `module.prop` 增加了 `updateJson`，管理器会读取仓库根目录的
+`update.json` 并比较 `versionCode`。发现新版本后可直接在 Magisk / KernelSU /
+SukiSU / ReSukiSU / APatch 的模块页更新，无需手动下载 zip。
 
 ---
 
@@ -167,8 +178,11 @@ su -c 'sh /data/adb/modules/usb_mode/usb_mode.sh log 200'
 - 没装 KsuWebUI / MMRL 时，系统只能发通知，不能强制弹出模块页面；
 - 检查 WebUI 诊断里的「WebUI 宿主」一栏；日志中会有 `auto open webui failed`。
 
-**选了「仅充电」但电脑还能 adb？**
-AOSP 在「USB 调试」开启时会把充电模式映射为 ADB，这是系统行为，模块无法覆盖。**Android 16+ 的 ADB 由系统「USB 调试」开关控制**；`svc` 也不再接受 adb 组合。要彻底关闭 ADB，请在开发者选项关闭「USB 调试」。
+**ADB 开关关了，为什么还显示「+ADB」？**
+模块的 ADB 开关只控制是否向 USB functions 请求 `adb`；系统的「USB 调试」（`adb_enabled`）开启时，Android 会自行把 ADB 附加到数据功能上。v1.0.3 的 WebUI 会标注「系统 ADB」并显示 `系统ADB=开`。要彻底关闭 ADB，请在开发者选项关闭「USB 调试」；**Android 16+ 的 `svc` 本身也不接受 adb 组合**。
+
+**Android 15 / 16 的兼容策略？**
+Android 11–15 保留完整 adb 组合，ADB 开关生效；Android 16+ 自动给 `svc` 去掉 adb，ADB 交给系统。若某些 ROM 在旧版本也拒绝 adb 组合，模块会自动回退纯数据功能；`sys.usb.state` 缺失时从 configfs / `svc getFunctions` 读取实际状态。
 
 **WebUI 显示「状态数据无效」？**
 v1.0.1 已修复：KsuWebUI 等宿主只返回多行输出的最后一行，WebUI 现在用 base64 单行传输再解码。
@@ -232,7 +246,7 @@ USB-Mode-Module/
   powershell -ExecutionPolicy Bypass -File .\build.ps1
   ```
 
-  输出 `dist/USB-Mode-v1.0.2.zip`。
+  输出 `dist/USB-Mode-v1.0.3.zip`。
 
 - Shell 逻辑测试（使用桩命令模拟 Android）：
 

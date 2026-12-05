@@ -1,6 +1,7 @@
 id=usb_mode
 name=USB 模式控制器
-version=v1.0.2
-versionCode=10002
+version=v1.0.3
+versionCode=10003
 author=USB Mode
 description=开机自动询问或固定 USB 用途：仅充电 / 文件传输(MTP) / 传输照片(PTP) / MIDI / USB 网络共享 / 仅调试，内置 WebUI 配置、诊断与日志。
+updateJson=https://raw.githubusercontent.com/kazaf080726/usb-mode-controller/main/update.json

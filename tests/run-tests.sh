@@ -107,6 +107,9 @@ case "${1:-} ${2:-}" in
     v=${3:-}
     [ -z "$v" ] && v=none
     printf '%s\n' "$v" >> "$STUB_STATE/svc_calls"
+    if [ -f "$STUB_STATE/reject_adb" ]; then
+      case ",$v," in *",adb,"*) exit 1 ;; esac
+    fi
     if [ -f "$STUB_STATE/drop_adb" ]; then v=$(printf '%s' "$v" | sed 's/,adb//'); fi
     [ -z "$v" ] && v=none
     set_state "$v"
@@ -177,8 +180,8 @@ chmod +x "$STUB"/*
 
 # ---------------- initial state ----------------
 cat > "$STATE/props" <<'EOF'
-ro.build.version.release=15
-ro.build.version.sdk=35
+ro.build.version.release=16
+ro.build.version.sdk=36
 ro.product.model=Test Phone
 ro.product.device=test
 ro.product.manufacturer=Test
@@ -192,7 +195,7 @@ echo none > "$STATE/usb"
 # ---------------- tests ----------------
 out=$(run status)
 check "status 包含 module=usb_mode" bash -c "echo \"$out\" | grep -q '^module=usb_mode$'"
-check "status 读到 Android 15" bash -c "echo \"$out\" | grep -q '^android=15$'"
+check "status 读到 Android 16" bash -c "echo \"$out\" | grep -q '^android=16$'"
 check "默认 mode=ask" bash -c "echo \"$out\" | grep -q '^mode=ask$'"
 check "status 报告 state=none" bash -c "echo \"$out\" | grep -q '^state=none$'"
 
@@ -254,6 +257,31 @@ check "ADB 不在 svc 时仍成功" bash -c "echo \"$out\" | grep -q '^result=ok
 check "ADB 未生效标记" bash -c "echo \"$out\" | grep -q '^adb_effective=0$'"
 check "midi 实际状态" bash -c "cat '$STATE/usb' | grep -q '^midi$'"
 run set adb 0 >/dev/null
+
+# Android 15 及更早：svc 仍使用完整 adb 组合
+setprop ro.build.version.release 15
+setprop ro.build.version.sdk 35
+run set adb 1 >/dev/null
+rm -f "$STATE/svc_calls"
+out=$(run apply midi)
+check "Android15 svc 传 midi,adb" bash -c "grep -qx 'midi,adb' '$STATE/svc_calls'"
+check "Android15 apply midi+adb 成功" bash -c "echo \"$out\" | grep -q '^result=ok$'"
+check "Android15 实际状态 midi,adb" bash -c "cat '$STATE/usb' | grep -q '^midi,adb$'"
+
+# Android 15 上某些 ROM 也拒绝 adb 组合：完整失败后应回退纯数据功能
+touch "$STATE/reject_adb"
+rm -f "$STATE/svc_calls"
+out=$(run apply mtp)
+check "adb 组合被拒时回退纯 mtp 成功" bash -c "echo \"$out\" | grep -q '^result=ok$'"
+check "回退后 svc 包含 mtp" bash -c "grep -qx 'mtp' '$STATE/svc_calls'"
+check "回退后状态 mtp" bash -c "cat '$STATE/usb' | grep -q '^mtp$'"
+rm -f "$STATE/reject_adb"
+
+# 恢复当前 Android 16 环境
+setprop ro.build.version.release 16
+setprop ro.build.version.sdk 36
+run set adb 0 >/dev/null
+run apply charging >/dev/null
 
 run set mode ask >/dev/null
 run set boot_delay 0 >/dev/null

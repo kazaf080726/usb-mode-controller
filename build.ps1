@@ -1,5 +1,5 @@
 param(
-    [string]$Version = '1.0.2'
+    [string]$Version = '1.0.3'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -87,3 +87,21 @@ try {
 $size = [math]::Round((Get-Item $zip).Length / 1KB, 1)
 Write-Host "Built: $zip ($size KB)" -ForegroundColor Green
 Write-Host "Module id: usb_mode, version: v$Version"
+
+# Keep the manager-facing update manifest in sync with every build.
+$codeLine = Select-String -Path $propFile -Pattern '^versionCode=' | Select-Object -First 1
+$versionCode = if ($codeLine) { [int](($codeLine.Line -split '=', 2)[1].Trim()) } else { 0 }
+if ($versionCode -le 0) {
+    throw "module.prop versionCode is missing or invalid"
+}
+$updateJson = [ordered]@{
+    version     = "v$Version"
+    versionCode = $versionCode
+    zipUrl      = "https://github.com/kazaf080726/usb-mode-controller/releases/download/v$Version/USB-Mode-v$Version.zip"
+    changelog   = "https://raw.githubusercontent.com/kazaf080726/usb-mode-controller/main/module/CHANGELOG.md"
+}
+$updatePath = Join-Path $root 'update.json'
+$json = $updateJson | ConvertTo-Json
+[System.IO.File]::WriteAllText($updatePath, $json + "`n", (New-Object System.Text.UTF8Encoding($false)))
+Write-Host "Update manifest: $updatePath (versionCode=$versionCode)" -ForegroundColor Green
+
