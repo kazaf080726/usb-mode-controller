@@ -106,6 +106,7 @@ case "${1:-} ${2:-}" in
   "usb setFunctions")
     v=${3:-}
     [ -z "$v" ] && v=none
+    printf '%s\n' "$v" >> "$STUB_STATE/svc_calls"
     if [ -f "$STUB_STATE/drop_adb" ]; then v=$(printf '%s' "$v" | sed 's/,adb//'); fi
     [ -z "$v" ] && v=none
     set_state "$v"
@@ -199,12 +200,16 @@ run set mode mtp >/dev/null
 check "set mode mtp 持久化" bash -c "grep -q '^mode=mtp$' '$APP/config.conf'"
 
 run set adb 1 >/dev/null
+rm -f "$STATE/svc_calls"
 out=$(run apply mtp)
 check "apply mtp+adb 成功" bash -c "echo \"$out\" | grep -q '^result=ok$'"
 check "apply mtp+adb method=svc" bash -c "echo \"$out\" | grep -q '^method=svc$'"
-check "apply mtp+adb 实际状态" bash -c "cat '$STATE/usb' | grep -q '^mtp,adb$'"
+check "Android16 svc 只传 mtp（不带 adb）" bash -c "grep -qx 'mtp' '$STATE/svc_calls'"
+check "Android16 svc 调用不含 adb" bash -c "! grep -q 'adb' '$STATE/svc_calls'"
+check "ADB 不在 svc 时给出 adb_effective=0" bash -c "echo \"$out\" | grep -q '^adb_effective=0$'"
+check "apply mtp+adb 实际状态 mtp" bash -c "cat '$STATE/usb' | grep -q '^mtp$'"
 out=$(run status)
-check "apply 后 status state=mtp,adb" bash -c "echo \"$out\" | grep -q '^state=mtp,adb$'"
+check "apply 后 status state=mtp" bash -c "echo \"$out\" | grep -q '^state=mtp$'"
 
 run set adb 0 >/dev/null
 out=$(run apply charging)
@@ -241,13 +246,13 @@ check "回退 setprop method=setprop" bash -c "echo \"$out\" | grep -q '^method=
 check "回退 setprop 实际状态 ptp" bash -c "cat '$STATE/usb' | grep -q '^ptp$'"
 rm -f "$STATE/svc_fail" "$STATE/cmd_fail"
 
-# ADB 未生效时给出 adb_effective=0
+# ADB 未生效时给出 adb_effective=0（Android 16 上 svc 不再携带 adb）
 run set adb 1 >/dev/null
-touch "$STATE/drop_adb"
+rm -f "$STATE/svc_calls"
 out=$(run apply midi)
-check "ADB 被丢弃时仍成功" bash -c "echo \"$out\" | grep -q '^result=ok$'"
+check "ADB 不在 svc 时仍成功" bash -c "echo \"$out\" | grep -q '^result=ok$'"
 check "ADB 未生效标记" bash -c "echo \"$out\" | grep -q '^adb_effective=0$'"
-rm -f "$STATE/drop_adb"
+check "midi 实际状态" bash -c "cat '$STATE/usb' | grep -q '^midi$'"
 run set adb 0 >/dev/null
 
 run set mode ask >/dev/null

@@ -111,6 +111,8 @@
   var toastTimer = 0;
   var lastRefresh = 0;
   var pollingTimer = 0;
+  var hasBase64 = true;
+  var sdkInt = 0;
 
   /* ------------------------------ 桥接 ------------------------------ */
   function detectBridge() {
@@ -178,7 +180,41 @@
 
   function runScript(args) {
     if (!moduleDir) return Promise.resolve({ code: -1, out: '', err: 'module-not-found' });
-    return sh("sh '" + moduleDir + "/usb_mode.sh' " + args);
+    var cmd = "sh '" + moduleDir + "/usb_mode.sh' " + args;
+    // 部分 WebUI 宿主（如 KsuWebUI/libsu fastCmd）只返回 stdout 的最后一行。
+    // 用 base64 把多行输出压成一行，再由 JS 解码。
+    if (hasBase64) {
+      cmd += " | base64 | tr -d '\\n'";
+    }
+    return sh(cmd).then(function (r) {
+      if (hasBase64 && r.out) {
+        r.out = decodeBase64Text(r.out);
+      }
+      return r;
+    });
+  }
+
+  function decodeBase64Text(text) {
+    var s = String(text || '').replace(/\s+/g, '');
+    if (!s) return '';
+    try {
+      var bin = window.atob(s);
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      if (window.TextDecoder) {
+        return new TextDecoder('utf-8').decode(bytes);
+      }
+      return decodeURIComponent(escape(bin));
+    } catch (e) {
+      return String(text);
+    }
+  }
+
+  function detectBase64() {
+    return sh("command -v base64 >/dev/null 2>&1 && echo YES").then(function (r) {
+      hasBase64 = String(r.out || '').indexOf('YES') !== -1;
+      return hasBase64;
+    });
   }
 
   function resolveModuleDir() {
@@ -396,11 +432,14 @@
 
     if (el.adbHelp) {
       var help = '会在 functions 后追加 adb';
-      if (selectedMode === 'charging') help = '系统开启 USB 调试时充电模式本身就会带 ADB；此开关会尝试追加/要求 ADB';
-      else if (selectedMode === 'mtp' || selectedMode === 'ptp' || selectedMode === 'midi') help = '会在 functions 后追加 adb';
+      if (selectedMode === 'charging') help = '系统开启 USB 调试时充电模式本身就会带 ADB；此开关会尝试要求 ADB';
+      else if (selectedMode === 'mtp' || selectedMode === 'ptp' || selectedMode === 'midi') help = '会尝试要求 ADB';
       else if (selectedMode === 'tether') help = 'USB 网络共享由系统 tethering 服务管理';
       else if (selectedMode === 'custom') help = '自定义模式请自行填写 adb';
       else if (selectedMode === 'adb') help = '该模式本身就是仅启用 ADB';
+      if (sdkInt >= 36 && selectedMode !== 'tether') {
+        help += '（Android 16+ ADB 由系统 USB 调试控制）';
+      }
       el.adbHelp.textContent = help;
     }
   }
@@ -424,6 +463,7 @@
   }
 
   function applyStatusToUI() {
+    sdkInt = parseInt(status.sdk, 10) || 0;
     var pending = status.pending === '1';
     var state = status.state || '';
     var pendingMode = status.pending_mode || status.ask_default || 'charging';
@@ -517,11 +557,14 @@
     if (!moduleDir) return Promise.reject(new Error('模块目录未找到'));
     return runScript('status').then(function (r) {
       if (!r.out) {
-        throw new Error(r.err || '无法读取模块状态');
+        throw new Error('无法读取模块状态（bridge=' + bridge + '，dir=' + moduleDir +
+          '，err=' + String(r.err || 'empty').slice(0, 120) + '）');
       }
       status = parseKV(r.out);
       if (!status.module || status.module !== 'usb_mode' || status.result === 'fail') {
-        throw new Error(status.message || r.err || '状态数据无效');
+        var raw = String(r.out).replace(/\s+/g, ' ').slice(0, 200);
+        throw new Error('状态数据无效（bridge=' + bridge + '，dir=' + moduleDir +
+          '，out=' + raw + '，err=' + String(r.err || '').replace(/\s+/g, ' ').slice(0, 100) + '）');
       }
       lastRefresh = Date.now();
       applyStatusToUI();
@@ -1037,7 +1080,9 @@
         return null;
       }
       moduleDir = dir;
-      return refreshStatus({ syncForm: true }).then(function () {
+      return detectBase64().then(function () {
+        return refreshStatus({ syncForm: true });
+      }).then(function () {
         startPolling();
       });
     }).catch(function (e) {

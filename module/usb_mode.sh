@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # ============================================================
-#  USB 模式控制器 (usb_mode)  v1.0.0
+#  USB 模式控制器 (usb_mode)  v1.0.1
 #  兼容 Magisk / KernelSU / APatch
 #
 #  子命令：
@@ -33,7 +33,7 @@ WATCH_PID="$APP_DIR/watchdog.pid"
 GUARD_PID="$APP_DIR/pendingguard.pid"
 
 MODULE_ID=usb_mode
-VERSION=1.0.0
+VERSION=1.0.1
 MAX_LOG=131072
 
 PATH=/data/adb/ksu/bin:/data/adb/ap/bin:/data/adb/magisk:/system/bin:/system/xbin:$PATH
@@ -235,6 +235,13 @@ state_has_adb() {
   return 1
 }
 
+# Android 16 的 sys.usb.state 有时只反映数据功能，ADB 由 adb_enabled 控制
+adb_available() {
+  state_has_adb "$1" && return 0
+  [ "$(settings get global adb_enabled 2>/dev/null)" = "1" ] && return 0
+  return 1
+}
+
 # 目标 functions 是否已被满足（多函数时 adb 可缺省；target=adb 时要求精确 adb）
 state_satisfies() {
   _ss_target=$1
@@ -309,12 +316,23 @@ effective_funcs() {
   fi
 }
 
+strip_adb_funcs() {
+  _stf_in=$1
+  _stf_out=""
+  for _stf_t in $(printf '%s' "$_stf_in" | tr ',' ' '); do
+    [ "$_stf_t" = "adb" ] && continue
+    _stf_out="${_stf_out}${_stf_out:+,}$_stf_t"
+  done
+  printf '%s' "$_stf_out"
+}
+
 build_funcs() {
   _bf_mode=$1
   _bf_adb=$2
   _bf_custom=$3
   FUNCS_SVC=""
   FUNCS_PROP=""
+  VERIFY_TARGET=""
   case "$_bf_mode" in
     charging|ask)
       FUNCS_SVC=""
@@ -364,16 +382,36 @@ build_funcs() {
         ;;
     esac
   fi
+  # Android 16 (SDK 36) 的 UsbService.areSettableFunctions 只接受单个数据功能，
+  # 不接受 adb 或 adb 组合；ADB 由系统根据 USB 调试开关单独处理。
+  # 因此 svc 命令只使用去掉 adb 的数据功能，完整值保留给 sys.usb.config 回退。
+  FUNCS_SVC=$(strip_adb_funcs "$FUNCS_SVC")
+  case "$_bf_mode" in
+    adb)
+      VERIFY_TARGET="adb"
+      ;;
+    charging|ask)
+      if [ "$_bf_adb" = "1" ]; then
+        VERIFY_TARGET="adb"
+      else
+        VERIFY_TARGET=""
+      fi
+      ;;
+    *)
+      VERIFY_TARGET="$FUNCS_SVC"
+      ;;
+  esac
 }
 
 svc_try() {
   _st_target=$1
+  _st_verify=${2:-$1}
   command -v svc >/dev/null 2>&1 || return 1
   svc usb setFunctions "$_st_target" >/dev/null 2>&1
   _st_i=0
   while [ "$_st_i" -lt 3 ]; do
     sleep 1
-    state_ok_any "$_st_target" && return 0
+    state_ok_any "$_st_verify" && return 0
     _st_i=$((_st_i + 1))
   done
   return 1
@@ -381,12 +419,13 @@ svc_try() {
 
 cmd_try() {
   _ct_target=$1
+  _ct_verify=${2:-$1}
   command -v cmd >/dev/null 2>&1 || return 1
   cmd usb setFunctions "$_ct_target" >/dev/null 2>&1
   _ct_i=0
   while [ "$_ct_i" -lt 3 ]; do
     sleep 1
-    state_ok_any "$_ct_target" && return 0
+    state_ok_any "$_ct_verify" && return 0
     _ct_i=$((_ct_i + 1))
   done
   return 1
@@ -394,11 +433,12 @@ cmd_try() {
 
 prop_try() {
   _pt_target=$1
+  _pt_verify=${2:-$1}
   setprop sys.usb.config "$_pt_target" >/dev/null 2>&1 || return 1
   _pt_i=0
   while [ "$_pt_i" -lt 3 ]; do
     sleep 1
-    state_ok_any "$_pt_target" && return 0
+    state_ok_any "$_pt_verify" && return 0
     _pt_i=$((_pt_i + 1))
   done
   return 1
@@ -629,17 +669,18 @@ apply_mode() {
   build_funcs "$_ap_mode" "$_ap_adb" "$_ap_custom"
   _ap_target_svc=$FUNCS_SVC
   _ap_target_prop=$FUNCS_PROP
-  log_line "apply start mode=$_ap_mode svc='${_ap_target_svc}' prop='${_ap_target_prop}'"
+  _ap_verify=$VERIFY_TARGET
+  log_line "apply start mode=$_ap_mode svc='${_ap_target_svc}' prop='${_ap_target_prop}' verify='${_ap_verify}'"
 
-  _ap_cur=$(effective_funcs "$_ap_target_svc")
+  _ap_cur=$(effective_funcs "$_ap_verify")
   _ap_already=0
-  if mode_effective "$_ap_mode" "$_ap_target_svc"; then
+  if mode_effective "$_ap_mode" "$_ap_verify"; then
     _ap_already=1
   fi
   # tether 需确保 tethering 服务也启动，不能只凭 functions 判定为已完成
   [ "$_ap_mode" = "tether" ] && _ap_already=0
   # 请求了 ADB 但当前没有 ADB 时，至少尝试一次添加
-  if [ "$_ap_already" = "1" ] && target_requests_adb "$_ap_target_svc" && ! state_has_adb "$_ap_cur"; then
+  if [ "$_ap_already" = "1" ] && target_requests_adb "$_ap_target_prop" && ! adb_available "$_ap_cur"; then
     _ap_already=0
   fi
   if [ "$_ap_already" = "1" ]; then
@@ -651,7 +692,7 @@ apply_mode() {
     echo "effective=$_ap_cur"
     echo "method=already"
     echo "message=已经是该模式"
-    emit_adb_state "$_ap_target_svc" "$_ap_cur"
+    emit_adb_state "$_ap_target_prop" "$_ap_cur"
     return 0
   fi
 
@@ -662,36 +703,37 @@ apply_mode() {
 
   if [ "$_ap_mode" = "tether" ]; then
     if tether_up; then
-      _ap_eff=$(effective_funcs "$_ap_target_svc")
+      _ap_eff=$(effective_funcs "$_ap_verify")
       _ap_used="tethering"
       log_line "apply tether via cmd tethering, current=$_ap_eff"
     fi
   fi
 
-  if [ -z "$_ap_used" ] && svc_try "$_ap_target_svc"; then
+  if [ -z "$_ap_used" ] && svc_try "$_ap_target_svc" "$_ap_verify"; then
     _ap_used="svc"
-    _ap_eff=$(effective_funcs "$_ap_target_svc")
+    _ap_eff=$(effective_funcs "$_ap_verify")
   fi
-  if [ -z "$_ap_used" ] && cmd_try "$_ap_target_svc"; then
+  if [ -z "$_ap_used" ] && cmd_try "$_ap_target_svc" "$_ap_verify"; then
     _ap_used="cmd"
-    _ap_eff=$(effective_funcs "$_ap_target_svc")
+    _ap_eff=$(effective_funcs "$_ap_verify")
   fi
-  if [ -z "$_ap_used" ] && prop_try "$_ap_target_prop"; then
+  if [ -z "$_ap_used" ] && prop_try "$_ap_target_prop" "$_ap_verify"; then
     _ap_used="setprop"
-    _ap_eff=$(effective_funcs "$_ap_target_svc")
+    _ap_eff=$(effective_funcs "$_ap_verify")
   fi
 
   # USB 网络共享：部分新设备只支持 ncm
   if [ -z "$_ap_used" ] && [ "$_ap_mode" = "tether" ]; then
-    if svc_try "ncm"; then
+    if svc_try "ncm" "ncm"; then
       _ap_used="svc-ncm"
       _ap_target_svc="ncm"
-      _ap_eff=$(effective_funcs "$_ap_target_svc")
+      _ap_verify="ncm"
+      _ap_eff=$(effective_funcs "$_ap_verify")
     fi
   fi
 
-  _ap_eff=$(effective_funcs "$_ap_target_svc")
-  if [ -n "$_ap_used" ] && mode_effective "$_ap_mode" "$_ap_target_svc"; then
+  _ap_eff=$(effective_funcs "$_ap_verify")
+  if [ -n "$_ap_used" ] && mode_effective "$_ap_mode" "$_ap_verify"; then
     write_last "$_ap_mode" "$_ap_used" "$_ap_eff"
     log_line "apply ok mode=$_ap_mode method=$_ap_used current=$_ap_eff"
     echo "result=ok"
@@ -700,7 +742,7 @@ apply_mode() {
     echo "effective=$_ap_eff"
     echo "method=$_ap_used"
     echo "message=已切换为 $(mode_label "$_ap_mode")"
-    emit_adb_state "$_ap_target_svc" "$_ap_eff"
+    emit_adb_state "$_ap_target_prop" "$_ap_eff"
     return 0
   fi
 
@@ -718,10 +760,11 @@ apply_mode() {
 emit_adb_state() {
   case "$1" in
     *adb*)
-      case ",$2," in
-        *",adb,"*) echo "adb_effective=1" ;;
-        *) echo "adb_effective=0" ;;
-      esac
+      if adb_available "$2"; then
+        echo "adb_effective=1"
+      else
+        echo "adb_effective=0"
+      fi
       ;;
   esac
 }
@@ -806,7 +849,7 @@ start_watchdog() {
         esac
       else
         build_funcs "$_sw_mode" "$(conf_get adb)" "$(conf_get custom_functions)"
-        state_satisfies "$FUNCS_SVC" "$_sw_cur" && continue
+        state_satisfies "$VERIFY_TARGET" "$_sw_cur" && continue
       fi
       _sw_now=$(date +%s)
       [ $((_sw_now - _sw_last)) -lt 30 ] && continue
@@ -835,7 +878,7 @@ start_pending_guard() {
       _sg_cur=$(getprop sys.usb.state 2>/dev/null)
       [ -z "$_sg_cur" ] && _sg_cur=$(getprop sys.usb.config 2>/dev/null)
       [ -z "$_sg_cur" ] && continue
-      if ! state_satisfies "$FUNCS_SVC" "$_sg_cur"; then
+      if ! state_satisfies "$VERIFY_TARGET" "$_sg_cur"; then
         _sg_now=$(date +%s)
         if [ $((_sg_now - _sg_last)) -ge 30 ]; then
           _sg_last=$_sg_now
@@ -975,13 +1018,13 @@ cmd_boot() {
       _bt_i=$((_bt_i + 1))
       _bt_cur=$(current_funcs)
       build_funcs "$_bt_mode" "$(conf_get adb)" "$(conf_get custom_functions)"
-      if ! mode_effective "$_bt_mode" "$FUNCS_SVC"; then
+      if ! mode_effective "$_bt_mode" "$VERIFY_TARGET"; then
         log_line "boot reapply mode=$_bt_mode current=$_bt_cur"
         apply_mode "$_bt_mode" >/dev/null 2>&1
       fi
     done
     build_funcs "$_bt_mode" "$(conf_get adb)" "$(conf_get custom_functions)"
-    if ! mode_effective "$_bt_mode" "$FUNCS_SVC"; then
+    if ! mode_effective "$_bt_mode" "$VERIFY_TARGET"; then
       log_line "boot fixed failed: mode=$_bt_mode current=$(current_funcs)"
       notify "USB 模式设置失败" "固定模式「$(mode_label "$_bt_mode")」未能生效，请打开模块 WebUI 运行诊断。"
     fi

@@ -63,7 +63,7 @@ function makeMock(initial) {
   function statusText() {
     const pairs = [
       ['module', 'usb_mode'],
-      ['version', '1.0.0'],
+      ['version', '1.0.1'],
       ['android', '15'],
       ['sdk', '35'],
       ['model', 'Test Phone'],
@@ -98,8 +98,11 @@ function makeMock(initial) {
     return pairs.map(([k, v]) => k + '=' + v).join('\n');
   }
 
-  function exec(cmd) {
+  function rawExec(cmd) {
     state.calls.push(cmd);
+    if (cmd.indexOf('command -v base64') !== -1) {
+      return { errno: 0, stdout: 'YES\n', stderr: '' };
+    }
     if (cmd.indexOf('test -f') === 0 || cmd.indexOf('test -f') !== -1) {
       return { errno: 0, stdout: 'OK\n', stderr: '' };
     }
@@ -178,6 +181,20 @@ function makeMock(initial) {
       return { errno: 0, stdout: 'result=ok\n', stderr: '' };
     }
     return { errno: 0, stdout: 'result=ok\n', stderr: '' };
+  }
+
+  function exec(cmd) {
+    var encoded = false;
+    var marker = " | base64 | tr -d '\\n'";
+    if (cmd.indexOf(marker) !== -1) {
+      encoded = true;
+      cmd = cmd.split(marker)[0];
+    }
+    var r = rawExec(cmd);
+    if (encoded && r && typeof r.stdout === 'string') {
+      r.stdout = Buffer.from(r.stdout, 'utf8').toString('base64');
+    }
+    return r;
   }
 
   return { state, exec };

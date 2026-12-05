@@ -4,7 +4,7 @@
 
 支持的模式：仅充电、文件传输（MTP）、传输照片（PTP）、MIDI、USB 网络共享（RNDIS / NCM）、仅调试（ADB）、自定义 functions。
 
-> 版本：v1.0.0 · 模块 ID：`usb_mode`
+> 版本：v1.0.1 · 模块 ID：`usb_mode`
 
 ---
 
@@ -13,7 +13,7 @@
 - **每次开机询问**：开机后先使用一个安全的临时模式（默认「仅充电」），同时发送通知并尽量自动打开选择页；选择后立即切换。
 - **固定模式**：开机后自动切换到所选 USB 模式，可选在 `post-fs-data` 用 `resetprop -n` 写入内存属性。
 - **立即应用**：不重启也能切换当前 USB 模式。
-- **ADB 开关**：MTP / PTP / MIDI 可追加 `adb`；仅充电时开启会变成「仅充电 + ADB」。注意：系统「USB 调试」开启时，AOSP 本身会把充电模式映射为 ADB，模块无法覆盖该系统行为。
+- **ADB 开关**：MTP / PTP / MIDI 可尝试要求 `adb`；仅充电时开启会尝试要求 ADB。**Android 16+ 的 ADB 由系统「USB 调试」开关控制**，`svc` 不再接受 adb 组合，模块会自动只传数据功能。
 - **多级回退**：优先调用系统 USB 服务，失败后依次尝试 `cmd`、`sys.usb.config` 属性，并对网络共享尝试 `ncm`。
 - **诊断与日志**：WebUI 内查看设备 USB 属性、可用命令、configfs、resetprop、WebUI 宿主与运行日志。
 - **配置持久**：配置和日志位于 `/data/adb/usb_mode`，升级模块不丢失。
@@ -36,7 +36,7 @@ USB 功能的支持程度取决于内核和厂商 ROM，尤其是 **USB 网络�
 
 ## 3. 安装
 
-1. 下载 `USB-Mode-v1.0.0.zip`。
+1. 下载 `USB-Mode-v1.0.1.zip`。
 2. 在 KernelSU / APatch / Magisk / MMRL 中进入「模块」→「安装」→ 选择 zip。
 3. 重启设备。
 4. 打开管理器中的模块页面，点击「打开 WebUI」。
@@ -75,7 +75,7 @@ USB 功能的支持程度取决于内核和厂商 ROM，尤其是 **USB 网络�
 | 传输照片 | `ptp`（可加 `adb`） | 相机 / 照片协议 |
 | MIDI | `midi`（可加 `adb`） | 连接音乐设备 |
 | USB 网络共享 | `rndis` / `ncm` | 把手机网络共享给电脑（实验性） |
-| 仅调试 | `adb` | 只启用 ADB |
+| 仅调试 | `adb`（Android 16+ 由系统控制） | 只启用 ADB |
 | 自定义 | 自定义 | 例如 `mtp,adb`、`ncm`、`audio_source`、`accessory` |
 
 ### 4.4 命令行
@@ -168,7 +168,10 @@ su -c 'sh /data/adb/modules/usb_mode/usb_mode.sh log 200'
 - 检查 WebUI 诊断里的「WebUI 宿主」一栏；日志中会有 `auto open webui failed`。
 
 **选了「仅充电」但电脑还能 adb？**
-AOSP 在「USB 调试」开启时会把充电模式映射为 ADB（`FUNCTION_NONE` → ADB），这是系统行为，模块无法覆盖。要彻底关闭 ADB，请在开发者选项关闭「USB 调试」；仅充电 + `adb=0` 不能覆盖这一行为。
+AOSP 在「USB 调试」开启时会把充电模式映射为 ADB，这是系统行为，模块无法覆盖。**Android 16+ 的 ADB 由系统「USB 调试」开关控制**；`svc` 也不再接受 adb 组合。要彻底关闭 ADB，请在开发者选项关闭「USB 调试」。
+
+**WebUI 显示「状态数据无效」？**
+v1.0.1 已修复：KsuWebUI 等宿主只返回多行输出的最后一行，WebUI 现在用 base64 单行传输再解码。请更新到 v1.0.1 后重新打开 WebUI。
 
 **电脑识别不到 MTP？**
 - 可能是线材/接口问题；
@@ -226,7 +229,7 @@ USB-Mode-Module/
   powershell -ExecutionPolicy Bypass -File .\build.ps1
   ```
 
-  输出 `dist/USB-Mode-v1.0.0.zip`。
+  输出 `dist/USB-Mode-v1.0.1.zip`。
 
 - Shell 逻辑测试（使用桩命令模拟 Android）：
 

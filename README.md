@@ -21,7 +21,7 @@
 - **每次开机询问**：开机后先进入安全临时模式（默认「仅充电」），发通知并尽量自动打开选择页；选完立即切换。
 - **固定模式**：开机后自动应用所选 USB 模式；可选在 `post-fs-data` 用 `resetprop -n` 写入内存系统属性。
 - **立即应用**：不重启也能切换当前 USB 模式。
-- **ADB 开关**：MTP / PTP / MIDI 可追加 `adb`；仅充电时开启会变成「仅充电 + ADB」。
+- **ADB 开关**：MTP / PTP / MIDI 可尝试追加 `adb`；仅充电时开启会尝试要求 ADB。**Android 16+ 的 ADB 由系统「USB 调试」开关控制**，`svc` 不再接受 adb 组合，模块会自动只传数据功能。
 - **多级回退**：`svc usb setFunctions` → `cmd usb setFunctions` → `setprop sys.usb.config` → NCM 回退，并校验实际状态。
 - **诊断与日志**：WebUI 内查看 USB 属性、可用命令、configfs、resetprop、WebUI 宿主与运行日志。
 - **配置持久**：配置和日志位于 `/data/adb/usb_mode`，升级模块不丢失。
@@ -37,6 +37,7 @@
 | MMRL | ✅ | ✅ 需要在 MMRL 中允许 `ksu.exec` |
 | Magisk | ✅ | ⚠️ 需要安装 KsuWebUI 或 MMRL，Magisk 自身没有 WebUI |
 | Android | 建议 Android 11+ | 建议 Android 11+ |
+| Android 16 | ✅ | ✅ 已适配 `areSettableFunctions`（ADB 由系统控制） |
 
 USB 功能是否可用取决于内核、Gadget HAL 和厂商 ROM，尤其是 **USB 网络共享**。应用后模块会校验实际状态，失败会提示。
 
@@ -46,7 +47,7 @@ USB 功能是否可用取决于内核、Gadget HAL 和厂商 ROM，尤其是 **U
 
 ## 安装
 
-1. 从 [Releases](https://github.com/kazaf080726/usb-mode-controller/releases/latest) 下载 `USB-Mode-v1.0.0.zip`。
+1. 从 [Releases](https://github.com/kazaf080726/usb-mode-controller/releases/latest) 下载 `USB-Mode-v1.0.1.zip`。
 2. 在 KernelSU / APatch / Magisk / MMRL 中进入「模块」→「安装」，选择 zip。
 3. 重启设备。
 4. 打开管理器中的模块页面，点击「打开 WebUI」。
@@ -91,6 +92,8 @@ USB 功能是否可用取决于内核、Gadget HAL 和厂商 ROM，尤其是 **U
 ### 4. ADB 说明
 
 AOSP 在「USB 调试」开启时，会把仅充电（`FUNCTION_NONE`）映射为 ADB。因此「仅充电 + 关闭 ADB 开关」仍可能暴露 ADB，这是系统行为，模块无法覆盖；要彻底关闭请在开发者选项关闭「USB 调试」。
+
+**Android 16+ 额外变化**：`UsbService.areSettableFunctions` 只接受单个数据功能（MTP / PTP / RNDIS / MIDI / NCM / UVC），不再接受 `adb` 或 adb 组合。模块会给 `svc usb setFunctions` 传纯数据功能，ADB 由系统按「USB 调试」自动附加；传给 `sys.usb.config` 的回退值仍保留完整组合。
 
 ---
 
@@ -210,7 +213,7 @@ usb-mode-controller/
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-输出 `dist/USB-Mode-v1.0.0.zip`。
+输出 `dist/USB-Mode-v1.0.1.zip`。
 
 测试：
 
