@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#070a11">
+  <title>USB 模式控制器</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="ambient" aria-hidden="true">
+    <span class="orb orb-a"></span>
+    <span class="orb orb-b"></span>
+    <span class="grid-glow"></span>
+  </div>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 21V6"/>
+          <path d="M12 6a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/>
+          <path d="M12 17c0-2.2 1.8-3.4 3.4-4.5"/>
+          <path d="M15.4 12.5 18 12l-.5 2.6"/>
+          <path d="M12 13.5c0-1.9-1.6-2.8-3.1-3.8"/>
+          <path d="m8.9 9.7-2.4.2 1 2.2"/>
+          <path d="M12 9h.01"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <h1>USB 模式控制器</h1>
+        <p id="brandSub">开机自动设置 · WebUI 控制</p>
+      </div>
+    </div>
+    <button id="refreshBtn" class="icon-btn" type="button" aria-label="刷新状态" title="刷新状态">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M20 11a8 8 0 1 0-2.35 6.35"/>
+        <path d="M20 4v7h-7"/>
+      </svg>
+    </button>
+  </header>
+
+  <div id="bridgeBanner" class="banner hidden" role="status">
+    <b>未检测到 WebUI 接口</b>
+    <span>请通过 KernelSU / APatch 模块页的“打开 WebUI”进入，或安装 KsuWebUI / MMRL 后从应用中打开本模块。</span>
+  </div>
+  <div id="errorBanner" class="banner danger hidden" role="alert">
+    <b>出错</b><span id="errorText"></span>
+  </div>
+
+  <nav class="tabs" id="tabs" role="tablist" aria-label="页面">
+    <button class="tab active" type="button" data-tab="control" role="tab" aria-selected="true">控制</button>
+    <button class="tab" type="button" data-tab="log" role="tab" aria-selected="false">日志</button>
+    <button class="tab" type="button" data-tab="diag" role="tab" aria-selected="false">诊断</button>
+    <button class="tab" type="button" data-tab="about" role="tab" aria-selected="false">关于</button>
+  </nav>
+
+  <main class="content">
+    <!-- ===================== 控制 ===================== -->
+    <section class="panel active" id="panel-control" role="tabpanel">
+      <div class="card status-card">
+        <div class="status-top">
+          <div class="status-main">
+            <span class="eyebrow">当前 USB 模式</span>
+            <div class="current-mode" id="currentMode">读取中…</div>
+            <div class="mono-line" id="currentRaw">functions=—</div>
+          </div>
+          <div class="status-badge" id="statusBadge">
+            <span class="dot"></span><span id="statusBadgeText">读取中</span>
+          </div>
+        </div>
+        <div class="status-meta">
+          <div class="meta-item"><span>系统默认</span><b id="persistValue">—</b></div>
+          <div class="meta-item"><span>开机行为</span><b id="bootValue">—</b></div>
+          <div class="meta-item"><span>设备</span><b id="deviceValue">—</b></div>
+        </div>
+        <div id="pendingHint" class="pending-hint hidden">
+          本次开机尚未选择，当前临时使用 <b id="pendingModeText">仅充电</b>。
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>USB 模式</h2>
+            <p>“立即应用”与“固定开机”都使用这个选择</p>
+          </div>
+        </div>
+        <div class="mode-grid" id="modeGrid"></div>
+
+        <div id="customField" class="field hidden">
+          <label for="customInput">自定义 functions（英文逗号分隔）</label>
+          <input id="customInput" type="text" inputmode="text" maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="例如 mtp,adb 或 ncm">
+          <p class="help">标准项：mtp、ptp、midi、rndis、ncm、adb、accessory、audio_source；设备支持情况取决于内核与厂商 ROM。</p>
+        </div>
+
+        <div class="switch-row" id="adbRow">
+          <div class="switch-copy">
+            <b>同时开启 ADB</b>
+            <small id="adbHelp">MTP / PTP / MIDI 时追加 adb</small>
+          </div>
+          <label class="switch">
+            <input id="adbToggle" type="checkbox">
+            <span class="track"></span>
+          </label>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>开机行为</h2>
+            <p>重启后如何处理 USB 用途</p>
+          </div>
+        </div>
+
+        <div class="segmented" id="bootSeg" role="group" aria-label="开机行为">
+          <button type="button" data-boot="ask" class="active">每次询问</button>
+          <button type="button" data-boot="fixed">固定模式</button>
+        </div>
+
+        <div id="askBox" class="sub-box">
+          <label class="field inline" for="askDefault">
+            <span>等待选择期间先使用</span>
+            <select id="askDefault"></select>
+          </label>
+          <p class="help">开机后会发送通知；若安装了 KsuWebUI 或 MMRL，可自动弹出本次开机的选择页。</p>
+        </div>
+
+        <div id="fixedBox" class="sub-box hidden">
+          <div class="switch-row">
+            <div class="switch-copy">
+              <b>开机前写入系统默认</b>
+              <small>post-fs-data 用 resetprop -n 注入内存属性；不写磁盘、不触发 init</small>
+            </div>
+            <label class="switch">
+              <input id="persistFix" type="checkbox">
+              <span class="track"></span>
+            </label>
+          </div>
+          <div class="switch-row">
+            <div class="switch-copy">
+              <b>强制保持</b>
+              <small>检测到系统改回时自动再次应用，会增加少量耗电</small>
+            </div>
+            <label class="switch">
+              <input id="keepMode" type="checkbox">
+              <span class="track"></span>
+            </label>
+          </div>
+        </div>
+
+        <details class="adv">
+          <summary>高级选项</summary>
+          <div class="switch-row">
+            <div class="switch-copy">
+              <b>发送通知</b>
+              <small>询问或失败时提醒</small>
+            </div>
+            <label class="switch">
+              <input id="notifyOn" type="checkbox">
+              <span class="track"></span>
+            </label>
+          </div>
+          <label class="field inline" for="autoOpen">
+            <span>开机提示方式</span>
+            <select id="autoOpen">
+              <option value="0">仅通知</option>
+              <option value="1">自动打开 WebUI（KsuWebUI / MMRL）</option>
+              <option value="2">自动打开 WebUI，失败则打开管理器</option>
+            </select>
+          </label>
+          <label class="field inline" for="bootDelay">
+            <span>开机后延迟（秒）</span>
+            <input id="bootDelay" type="number" min="0" max="120" step="1" inputmode="numeric">
+          </label>
+          <p class="help">自动弹窗依赖 KsuWebUI（io.github.a13e300.ksuwebui）或 MMRL；KernelSU 官方版暂不支持脚本直接打开模块页面。</p>
+        </details>
+
+        <div class="actions">
+          <button id="saveApplyBtn" class="btn primary" type="button">保存并应用</button>
+          <button id="saveBtn" class="btn" type="button">仅保存</button>
+          <button id="applyBtn" class="btn ghost" type="button">立即应用</button>
+        </div>
+        <p class="footnote" id="actionHint">固定模式重启后自动生效；每次询问模式会在开机时提示。</p>
+      </div>
+    </section>
+
+    <!-- ===================== 日志 ===================== -->
+    <section class="panel" id="panel-log" role="tabpanel" hidden>
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>运行日志</h2>
+            <p>/data/adb/usb_mode/usb_mode.log</p>
+          </div>
+          <div class="mini-actions">
+            <button id="logRefresh" class="btn small ghost" type="button">刷新</button>
+            <button id="logClear" class="btn small ghost" type="button">清空</button>
+          </div>
+        </div>
+        <pre id="logView" class="code-block">加载中…</pre>
+      </div>
+    </section>
+
+    <!-- ===================== 诊断 ===================== -->
+    <section class="panel" id="panel-diag" role="tabpanel" hidden>
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>设备诊断</h2>
+            <p>检查 svc、configfs、resetprop 与 WebUI 宿主</p>
+          </div>
+          <button id="diagRun" class="btn small" type="button">运行诊断</button>
+        </div>
+        <pre id="diagView" class="code-block">点击“运行诊断”查看当前设备的 USB 能力。</pre>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>维护</h2>
+            <p>恢复默认会重写配置并尝试恢复 persist.sys.usb.config</p>
+          </div>
+        </div>
+        <div class="actions">
+          <button id="resetBtn" class="btn danger" type="button">恢复默认配置</button>
+          <button id="notifyTest" class="btn ghost" type="button">发送测试通知</button>
+        </div>
+        <p class="help">卸载模块时会用 resetprop -n 尝试恢复 persist.sys.usb.config 的内存值（不写磁盘），并清理 /data/adb/usb_mode。</p>
+      </div>
+    </section>
+
+    <!-- ===================== 关于 ===================== -->
+    <section class="panel" id="panel-about" role="tabpanel" hidden>
+      <div class="card about-card">
+        <div class="about-head">
+          <div class="brand-mark small" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 21V6"/>
+              <path d="M12 6a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/>
+              <path d="M12 17c0-2.2 1.8-3.4 3.4-4.5"/>
+              <path d="M15.4 12.5 18 12l-.5 2.6"/>
+              <path d="M12 13.5c0-1.9-1.6-2.8-3.1-3.8"/>
+              <path d="m8.9 9.7-2.4.2 1 2.2"/>
+            </svg>
+          </div>
+          <div>
+            <h2>USB 模式控制器</h2>
+            <p>版本 <span id="aboutVersion">v1.0.0</span> · KernelSU / APatch / Magisk</p>
+          </div>
+        </div>
+        <div class="about-list">
+          <p><b>它做什么：</b>在每次开机后按你的选择设置 USB 功能，可选择每次询问，也可固定为仅充电、文件传输、传输照片、MIDI、USB 网络共享或仅调试。</p>
+          <p><b>工作方式：</b>优先调用系统 USB 服务（svc / cmd），失败时回退到 sys.usb.config 属性；固定模式可选在 post-fs-data 用 resetprop -n 注入 persist.sys.usb.config 的内存值（不写磁盘、不触发 init）。</p>
+          <p><b>限制：</b>模块本身不包含 Android 应用，无法直接弹出原生对话框。“每次询问”依赖通知与 WebUI 宿主，推荐安装 KsuWebUI 或 MMRL 以获得自动弹窗。</p>
+          <p><b>兼容性：</b>不同厂商 ROM 对 USB functions 的支持不同；USB 网络共享在多数设备上通过 RNDIS/NCM 生效，个别 ROM 需要系统 tethering 服务配合。</p>
+          <p><b>安全：</b>不包含二进制文件，不联网，不上传数据；配置与日志位于 /data/adb/usb_mode。</p>
+        </div>
+        <p class="footnote">KsuWebUI: github.com/5ec1cff/KsuWebUIStandalone · MMRL: github.com/MMRLApp/MMRL</p>
+      </div>
+    </section>
+  </main>
+
+  <!-- ===================== 本次开机询问 ===================== -->
+  <div id="bootModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="bootModalTitle">
+    <div class="modal-scrim"></div>
+    <div class="modal-card">
+      <div class="modal-head">
+        <div class="modal-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M13 2 4.8 13.2h5.9L10 22l8.2-11.2h-5.9L13 2Z"/>
+          </svg>
+        </div>
+        <div>
+          <h2 id="bootModalTitle">本次开机，USB 用来做什么？</h2>
+          <p id="bootModalSub">等待选择期间临时使用：仅充电</p>
+        </div>
+      </div>
+
+      <div class="mode-grid compact" id="bootModeGrid"></div>
+
+      <label class="check-row">
+        <input type="checkbox" id="rememberChoice">
+        <span>以后开机都使用此模式（不再询问）</span>
+      </label>
+
+      <div class="modal-actions">
+        <button id="modalLater" class="btn ghost" type="button">稍后选择</button>
+        <button id="modalDismiss" class="btn ghost" type="button">关闭提醒</button>
+      </div>
+      <p class="footnote">选择后立即切换 USB 模式；等待期间会保持上面的临时模式。</p>
+    </div>
+  </div>
+
+  <div id="busyOverlay" class="busy hidden" aria-live="polite">
+    <div class="spinner" aria-hidden="true"></div>
+    <p id="busyText">处理中…</p>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <noscript>
+    <div class="banner danger">需要启用 JavaScript 才能使用 WebUI。</div>
+  </noscript>
+
+  <script src="app.js"></script>
+</body>
+</html>

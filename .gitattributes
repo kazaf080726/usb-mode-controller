@@ -1,0 +1,6 @@
+# Normalize all text files to LF so Android shell scripts never get CRLF
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.zip binary

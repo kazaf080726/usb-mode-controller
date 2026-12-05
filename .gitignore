@@ -1,0 +1,18 @@
+# Node / test artifacts
+tests/node_modules/
+node_modules/
+tests/preview/
+tests/last-run.log
+
+# Build output
+dist/
+*.zip
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Logs
+*.log
