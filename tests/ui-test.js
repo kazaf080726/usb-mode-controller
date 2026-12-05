@@ -63,7 +63,7 @@ function makeMock(initial) {
   function statusText() {
     const pairs = [
       ['module', 'usb_mode'],
-      ['version', '1.0.1'],
+      ['version', '1.0.2'],
       ['android', '15'],
       ['sdk', '35'],
       ['model', 'Test Phone'],
@@ -134,6 +134,28 @@ function makeMock(initial) {
         if (value !== 'ask') state.pending = false;
       }
       return { errno: 0, stdout: 'result=ok\nkey=' + key + '\nvalue=' + value + '\n', stderr: '' };
+    }
+    if (parts[0] === 'saveall') {
+      for (let i = 1; i < parts.length; i++) {
+        const pair = parts[i].replace(/'/g, '');
+        const eq = pair.indexOf('=');
+        if (eq <= 0) continue;
+        const key = pair.slice(0, eq);
+        const value = pair.slice(eq + 1);
+        if (key === 'adb') state.adb = value;
+        if (key === 'ask_default') state.askDefault = value;
+        if (key === 'custom_functions') state.custom = value;
+        if (key === 'persist_fix') state.persistFix = value;
+        if (key === 'keep') state.keep = value;
+        if (key === 'notify') state.notify = value;
+        if (key === 'auto_open') state.autoOpen = value;
+        if (key === 'boot_delay') state.bootDelay = value;
+        if (key === 'mode') {
+          state.mode = value;
+          if (value !== 'ask') state.pending = false;
+        }
+      }
+      return { errno: 0, stdout: 'result=ok\n', stderr: '' };
     }
     if (parts[0] === 'apply') {
       const m = args.match(/'([^']*)'/);
@@ -279,6 +301,8 @@ async function testFixedSaveApply() {
 
   $('saveApplyBtn').click();
   await waitFor(() => mock.state.mode === 'ptp' && mock.state.adb === '1', 3000);
+  await waitFor(() => mock.state.stateFuncs === 'ptp,adb', 4000);
+  await waitFor(() => $('busyOverlay').classList.contains('hidden'), 4000);
   ok('fixed: 保存了 mode=ptp', mock.state.mode === 'ptp');
   ok('fixed: 保存了 adb=1', mock.state.adb === '1');
   ok('fixed: 实际应用 ptp,adb', mock.state.stateFuncs === 'ptp,adb');

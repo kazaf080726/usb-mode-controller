@@ -47,7 +47,7 @@ USB 功能是否可用取决于内核、Gadget HAL 和厂商 ROM，尤其是 **U
 
 ## 安装
 
-1. 从 [Releases](https://github.com/kazaf080726/usb-mode-controller/releases/latest) 下载 `USB-Mode-v1.0.1.zip`。
+1. 从 [Releases](https://github.com/kazaf080726/usb-mode-controller/releases/latest) 下载 `USB-Mode-v1.0.2.zip`。
 2. 在 KernelSU / APatch / Magisk / MMRL 中进入「模块」→「安装」，选择 zip。
 3. 重启设备。
 4. 打开管理器中的模块页面，点击「打开 WebUI」。
@@ -102,7 +102,7 @@ AOSP 在「USB 调试」开启时，会把仅充电（`FUNCTION_NONE`）映射�
 | 选项 | 默认 | 说明 |
 | --- | --- | --- |
 | 开机前写入系统默认 | 开 | 固定模式时在 `post-fs-data` 用 `resetprop -n` 写入 `persist.sys.usb.config` 的内存值，不写磁盘、不触发 init。无 `resetprop` 时跳过 |
-| 强制保持 | 关 | 每 8 秒检查状态，被系统改回时重新应用（30 秒节流） |
+| 强制保持 | 关 | 每 8 秒检查状态，被系统改回时重新应用（30 秒节流）；保存后重启生效 |
 | 发送通知 | 开 | 询问、失败时提醒 |
 | 开机提示方式 | 自动打开 WebUI，失败则打开管理器 | `0` 仅通知；`1` 只尝试 KsuWebUI / MMRL；`2` 失败后打开根管理器 |
 | 开机后延迟 | 8 秒 | `sys.boot_completed=1` 后再等待的时间 |
@@ -174,6 +174,9 @@ su -c 'sh /data/adb/modules/usb_mode/usb_mode.sh log 200'
 **WebUI 显示「未检测到 WebUI 接口」？**
 必须从 KernelSU / APatch 模块页或 KsuWebUI / MMRL 打开；MMRL 需在「设置 → 模块与权限 → 本模块」允许 `ksu.exec`。
 
+**点「保存并应用」一直转圈？**
+v1.0.2 已修复：旧版保存后同步启动后台看门狗，KsuWebUI 的 root shell 不返回。现在保存改为单条 `saveall` 命令，WebUI 不再同步启动守护进程；「强制保持」重启后由开机流程启动。
+
 ---
 
 ## 卸载
@@ -213,7 +216,7 @@ usb-mode-controller/
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-输出 `dist/USB-Mode-v1.0.1.zip`。
+输出 `dist/USB-Mode-v1.0.2.zip`。
 
 测试：
 

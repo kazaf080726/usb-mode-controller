@@ -287,6 +287,19 @@ check "非法 mode 被拒绝" bash -c "echo \"$out\" | grep -q '^result=fail$'"
 out=$(run set boot_delay abc)
 check "非法 boot_delay 被拒绝" bash -c "echo \"$out\" | grep -q '^result=fail$'"
 
+# 批量保存（WebUI 单条命令）
+out=$(run saveall "mode=ptp" "adb=1" "keep=1" "auto_open=2" "boot_delay=5")
+check "saveall 成功" bash -c "echo \"$out\" | grep -q '^result=ok$'"
+check "saveall 写入 mode=ptp" bash -c "grep -q '^mode=ptp$' '$APP/config.conf'"
+check "saveall 写入 adb=1" bash -c "grep -q '^adb=1$' '$APP/config.conf'"
+check "saveall 写入 keep=1" bash -c "grep -q '^keep=1$' '$APP/config.conf'"
+out=$(run saveall "mode=hack")
+check "saveall 拒绝非法值" bash -c "echo \"$out\" | grep -q '^result=fail$'"
+run set mode ask >/dev/null
+run set adb 0 >/dev/null
+run set keep 0 >/dev/null
+run set boot_delay 8 >/dev/null
+
 # 诊断/日志
 out=$(run diag)
 check "diag 输出 USB 属性段" bash -c "echo \"$out\" | grep -q '\\[USB 属性\\]'"

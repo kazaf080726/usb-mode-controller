@@ -12,7 +12,7 @@ fi
 SKIPUNZIP=0
 
 ui_print "*******************************"
-ui_print "   USB 模式控制器 v1.0.1"
+ui_print "   USB 模式控制器 v1.0.2"
 ui_print "*******************************"
 
 if [ -z "$MODPATH" ]; then

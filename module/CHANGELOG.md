@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.2 (2026-12-05)
+
+- 修复 WebUI「保存并应用」一直卡住：旧版保存后同步调用 `daemons-restart` 启动后台看门狗，KsuWebUI 的 root shell 不返回，遮罩永久不消失。现在 WebUI 保存改为单条 `saveall` 命令，不再同步启动守护进程；看门狗只在开机流程启动。
+- 「保存并应用」现在只有一条保存命令 + 一条应用命令，并在界面分阶段显示「正在保存设置… / 正在应用 USB 模式…」。
+- 「强制保持」保存后改为重启生效，避免在 WebUI 中启动后台进程。
+- 真机验证：仅充电 / MTP / PTP / MIDI / ADB / USB 网络共享 / 自定义、询问模式、固定开机、保存+应用、诊断、日志、通知、post-fs-data persist 注入、卸载清理全部通过（OnePlus PLC110 / Android 16 / SukiSU）。
+
 ## v1.0.1 (2026-12-05)
 
 - 修复 Android 16 上 MTP / PTP / MIDI 无法切换：Android 16 的 `UsbService.areSettableFunctions` 只接受单个数据功能，不再接受 `adb` / 多函数组合。模块现在给 `svc usb setFunctions` 只传数据功能，ADB 由系统 USB 调试开关管理；完整值仍保留给 `sys.usb.config` 回退。

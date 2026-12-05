@@ -686,15 +686,17 @@
 
   function writeConfig(cfg) {
     var order = ['adb', 'ask_default', 'custom_functions', 'persist_fix', 'keep', 'notify', 'auto_open', 'boot_delay', 'mode'];
-    var index = 0;
-    function next() {
-      if (index >= order.length) {
-        return runScript('daemons-restart').then(function () { return true; });
+    var pairs = order.map(function (key) {
+      return "'" + key + "=" + cfg[key] + "'";
+    }).join(' ');
+    // 单条 saveall 命令：避免 KsuWebUI 为每个 set 新建 root shell 造成长时间卡住
+    return runScript('saveall ' + pairs).then(function (r) {
+      var kv = parseKV(r.out);
+      if (kv.result !== 'ok') {
+        throw new Error(kv.message || r.err || '保存设置失败');
       }
-      var key = order[index++];
-      return setConfigValue(key, cfg[key]).then(next);
-    }
-    return next();
+      return true;
+    });
   }
 
   function doSaveOnly() {
@@ -725,8 +727,11 @@
       return;
     }
     var target = selectedMode;
-    return withBusy('正在保存并应用…', function () {
+    return withBusy('正在保存设置…', function () {
       return writeConfig(cfg).then(function () {
+        setBusy(true, '正在应用 USB 模式…');
+        return paint();
+      }).then(function () {
         return applyModeRaw(target);
       }).then(function (res) {
         return refreshStatus({ syncForm: true, preserveSelection: true }).then(function () {

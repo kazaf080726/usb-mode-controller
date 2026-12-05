@@ -4,7 +4,7 @@
 
 支持的模式：仅充电、文件传输（MTP）、传输照片（PTP）、MIDI、USB 网络共享（RNDIS / NCM）、仅调试（ADB）、自定义 functions。
 
-> 版本：v1.0.1 · 模块 ID：`usb_mode`
+> 版本：v1.0.2 · 模块 ID：`usb_mode`
 
 ---
 
@@ -36,7 +36,7 @@ USB 功能的支持程度取决于内核和厂商 ROM，尤其是 **USB 网络�
 
 ## 3. 安装
 
-1. 下载 `USB-Mode-v1.0.1.zip`。
+1. 下载 `USB-Mode-v1.0.2.zip`。
 2. 在 KernelSU / APatch / Magisk / MMRL 中进入「模块」→「安装」→ 选择 zip。
 3. 重启设备。
 4. 打开管理器中的模块页面，点击「打开 WebUI」。
@@ -98,7 +98,7 @@ su -c 'sh /data/adb/modules/usb_mode/usb_mode.sh diag'
 | 选项 | 默认 | 说明 |
 | --- | --- | --- |
 | 开机前写入系统默认 | 开 | 固定模式时，在 `post-fs-data` 用 `resetprop -n` 把 functions 注入 `persist.sys.usb.config` 的内存值（不触发 init 属性事件、不写磁盘）。该阶段禁止 `setprop`（Magisk 会死锁）；无 `resetprop` 时跳过，不影响运行时切换 |
-| 强制保持 | 关 | 每 8 秒检查一次状态，被系统改回时重新应用（30 秒节流）。会增加少量耗电 |
+| 强制保持 | 关 | 每 8 秒检查一次状态，被系统改回时重新应用（30 秒节流）。保存后重启生效 |
 | 发送通知 | 开 | 询问、失败时发通知 |
 | 开机提示方式 | 自动打开 WebUI，失败则打开管理器 | `0` 仅通知；`1` 只尝试 KsuWebUI / MMRL；`2` 失败后打开根管理器 |
 | 开机后延迟 | 8 秒 | 等 `sys.boot_completed=1` 后再延迟这么久 |
@@ -171,7 +171,10 @@ su -c 'sh /data/adb/modules/usb_mode/usb_mode.sh log 200'
 AOSP 在「USB 调试」开启时会把充电模式映射为 ADB，这是系统行为，模块无法覆盖。**Android 16+ 的 ADB 由系统「USB 调试」开关控制**；`svc` 也不再接受 adb 组合。要彻底关闭 ADB，请在开发者选项关闭「USB 调试」。
 
 **WebUI 显示「状态数据无效」？**
-v1.0.1 已修复：KsuWebUI 等宿主只返回多行输出的最后一行，WebUI 现在用 base64 单行传输再解码。请更新到 v1.0.1 后重新打开 WebUI。
+v1.0.1 已修复：KsuWebUI 等宿主只返回多行输出的最后一行，WebUI 现在用 base64 单行传输再解码。
+
+**点「保存并应用」一直转圈？**
+v1.0.2 已修复：旧版保存后会同步启动后台看门狗，KsuWebUI 的 root shell 不返回。v1.0.2 改为单条 `saveall` 保存命令，WebUI 不再启动守护进程；「强制保持」在重启后由开机流程启动。
 
 **电脑识别不到 MTP？**
 - 可能是线材/接口问题；
@@ -229,7 +232,7 @@ USB-Mode-Module/
   powershell -ExecutionPolicy Bypass -File .\build.ps1
   ```
 
-  输出 `dist/USB-Mode-v1.0.1.zip`。
+  输出 `dist/USB-Mode-v1.0.2.zip`。
 
 - Shell 逻辑测试（使用桩命令模拟 Android）：
 

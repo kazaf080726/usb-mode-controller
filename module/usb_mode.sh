@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # ============================================================
-#  USB 模式控制器 (usb_mode)  v1.0.1
+#  USB 模式控制器 (usb_mode)  v1.0.2
 #  兼容 Magisk / KernelSU / APatch
 #
 #  子命令：
@@ -33,7 +33,7 @@ WATCH_PID="$APP_DIR/watchdog.pid"
 GUARD_PID="$APP_DIR/pendingguard.pid"
 
 MODULE_ID=usb_mode
-VERSION=1.0.1
+VERSION=1.0.2
 MAX_LOG=131072
 
 PATH=/data/adb/ksu/bin:/data/adb/ap/bin:/data/adb/magisk:/system/bin:/system/xbin:$PATH
@@ -857,7 +857,7 @@ start_watchdog() {
       log_line "watchdog reapply mode=$_sw_mode current=$_sw_cur"
       apply_mode "$_sw_mode" >/dev/null 2>&1
     done
-  ) >/dev/null 2>&1 &
+  ) </dev/null >/dev/null 2>&1 &
   _sw_pid=$!
   write_pid_file "$WATCH_PID" "$_sw_pid"
   log_line "watchdog started pid=$_sw_pid"
@@ -887,7 +887,7 @@ start_pending_guard() {
         fi
       fi
     done
-  ) >/dev/null 2>&1 &
+  ) </dev/null >/dev/null 2>&1 &
   _sg_pid=$!
   write_pid_file "$GUARD_PID" "$_sg_pid"
   log_line "pending guard started pid=$_sg_pid"
@@ -1252,6 +1252,49 @@ cmd_set() {
   echo "value=$_csn_val"
 }
 
+cmd_saveall() {
+  ensure_conf
+  if [ "$#" -eq 0 ]; then
+    echo "result=fail"
+    echo "message=缺少配置参数"
+    return 1
+  fi
+  # 先完整校验，避免写到一半失败
+  for _sv_pair in "$@"; do
+    case "$_sv_pair" in
+      *=*) : ;;
+      *)
+        echo "result=fail"
+        echo "message=配置参数格式错误"
+        return 1
+        ;;
+    esac
+    _sv_k=${_sv_pair%%=*}
+    _sv_v=${_sv_pair#*=}
+    if ! valid_key "$_sv_k" || ! valid_value "$_sv_k" "$_sv_v"; then
+      echo "result=fail"
+      echo "message=配置值不合法: $_sv_k"
+      return 1
+    fi
+  done
+  for _sv_pair in "$@"; do
+    _sv_k=${_sv_pair%%=*}
+    _sv_v=${_sv_pair#*=}
+    conf_set "$_sv_k" "$_sv_v"
+  done
+  _sv_final_mode=$(conf_get mode)
+  if [ "$_sv_final_mode" = "ask" ]; then
+    restore_persist
+    kill_watchdog
+  else
+    clear_pending
+    if [ "$_sv_final_mode" = "tether" ] || [ "$(conf_get persist_fix)" != "1" ]; then
+      restore_persist
+    fi
+  fi
+  echo "result=ok"
+}
+
 cmd_daemons_restart() {
   ensure_conf
   kill_watchdog
@@ -1297,6 +1340,10 @@ case "$1" in
   set)
     shift
     cmd_set "$1" "$2"
+    ;;
+  saveall)
+    shift
+    cmd_saveall "$@"
     ;;
   apply)
     shift
@@ -1350,7 +1397,7 @@ case "$1" in
   cleanup) cmd_cleanup ;;
   version) echo "$VERSION" ;;
   *)
-    echo "usage: usb_mode.sh <status|config|set|apply|boot|early|diag|log|log-clear|reset|daemons-restart|pending-clear|pending-show|webui-open|notify-test|restore-persist|cleanup|version>"
+    echo "usage: usb_mode.sh <status|config|set|saveall|apply|boot|early|diag|log|log-clear|reset|daemons-restart|pending-clear|pending-show|webui-open|notify-test|restore-persist|cleanup|version>"
     exit 1
     ;;
 esac
